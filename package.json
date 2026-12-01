@@ -17,6 +17,7 @@
     "hypothesis": "node --env-file-if-exists=.env.local scripts/hypothesis.ts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.119.2",
     "lucide-react": "^1.84.0",
     "motion": "^14.14.0",
     "papaparse": "^5.5.3",

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Activity,
+  ArrowLeft,
   Bot,
   ClipboardCheck,
   FileSpreadsheet,
@@ -38,6 +39,10 @@ import { ImportEvalView } from './views/ImportEvalView.tsx';
 import { IntelligenceView } from './views/IntelligenceView.tsx';
 import { OverviewView } from './views/OverviewView.tsx';
 import { PreventionView } from './views/PreventionView.tsx';
+import { CitizenView } from './views/CitizenView.tsx';
+import { AccountPortal } from './views/AccountPortal.tsx';
+import { OfficerQueue } from './views/OfficerQueue.tsx';
+import { RoleLandingView } from './views/RoleLandingView.tsx';
 
 const NAV_ITEMS: { id: NavTab; icon: typeof Activity }[] = [
   { id: 'overview', icon: Activity },
@@ -57,6 +62,8 @@ export function App() {
 
   const [workflow, setWorkflow] = useState<Workflow>(() => newWorkflow(dataset.version));
   const [persistence, setPersistence] = useState<'device' | 'memory' | 'unavailable' | 'invalid-stored-state' | 'conflict'>('device');
+
+  const [role, setRole] = useState<'landing' | 'citizen' | 'officer' | 'demo'>('landing');
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [uiLang, setUiLang] = useState<UiLang>('en');
@@ -168,6 +175,30 @@ export function App() {
     ? `Coverage: ${dataset.coverage.from} to ${dataset.coverage.through}`
     : 'Coverage: Unknown';
 
+  if (role === 'landing') {
+    return (
+      <RoleLandingView
+        uiLang={uiLang}
+        onToggleLang={() => setUiLang(l => (l === 'en' ? 'hi' : 'en'))}
+        onSelectRole={selected => setRole(selected)}
+      />
+    );
+  }
+
+  if (role === 'citizen' || role === 'officer') {
+    return (
+      <AccountPortal officer={role === 'officer'} onBack={() => setRole('landing')} onDemo={() => setRole('demo')}>
+        {(session, signOut) => role === 'citizen' ? <CitizenView
+          key={session.user.id}
+          token={session.access_token}
+          uiLang={uiLang}
+          onToggleLang={() => setUiLang(l => (l === 'en' ? 'hi' : 'en'))}
+          onSwitchRole={signOut}
+        /> : <OfficerQueue key={session.user.id} token={session.access_token} onExit={signOut} onDemo={() => setRole('demo')} />}
+      </AccountPortal>
+    );
+  }
+
   return (
     <div className="app-shell">
       <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`} aria-label="Primary navigation">
@@ -215,6 +246,9 @@ export function App() {
         </nav>
 
         <div className="sidebar-footer">
+          <button type="button" className="btn btn-sm" onClick={() => setRole('landing')}>
+            <ArrowLeft size={14} strokeWidth={1.5} /> Switch Role
+          </button>
           <div>
             <strong>Provenance:</strong> {originLabel}
           </div>
@@ -279,6 +313,14 @@ export function App() {
               }}
             >
               <Presentation size={14} /> {juryOpen ? 'Exit Tour' : 'Jury Tour'}
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setRole('landing')}
+            >
+              <ArrowLeft size={14} strokeWidth={1.5} /> Switch Role
             </button>
           </div>
         </header>

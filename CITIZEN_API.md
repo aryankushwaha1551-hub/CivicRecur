@@ -15,4 +15,21 @@ Errors have a single `error` code. Handle 400 validation, 401 expired or missing
 
 Keep the six-screen intelligence view on its existing synthetic dataset. Citizen complaints belong in authenticated history and the officer queue. Public analytics and Gemini continue to receive synthetic evidence. CivicRecur is an independent prototype.
 
-Set server-side `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` on Vercel and in ignored `.env.local` for development. Apply the dedicated project migration before enabling the UI. A project administrator grants an officer role by inserting the officer's Auth UUID into `public.civic_officers` through the SQL editor. Remove the row to revoke officer access. Keep all administrative keys in Supabase.
+Set server-side `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` on Vercel and in ignored `.env.local` for development. The dedicated CivicRecur project already has the complaint tables. The browser uses Supabase Auth for session refresh and sign-out. The queue and status routes verify the email confirmation and the current database membership for each request.
+
+## First citizen and officer account
+
+1. In the CivicRecur Supabase dashboard, enable email/password and keep email confirmation on. Set **Authentication → URL Configuration → Site URL** to the deployed app origin and allow the exact local or preview origin plus `/` for testing. For unrestricted citizen signup, configure custom SMTP. The default sender can only deliver to organization members. [Supabase SMTP guide](https://supabase.com/docs/guides/auth/auth-smtp)
+2. Run `pnpm.cmd dev --host localhost` and open `http://localhost:5173/` if testing locally. Allow that exact redirect URL in Supabase. Choose **Citizen → Create a citizen account**, enter your email and password, confirm the email, then use **Citizen → Sign in**. The account starts with citizen permissions.
+3. As a Supabase project administrator, open **Authentication → Users**. Verify the email and confirmation timestamp against the intended officer. Copy the account's UUID. In the SQL Editor run the following with that UUID.
+
+```sql
+insert into public.civic_officers (user_id)
+select id from auth.users
+where id = 'REPLACE-WITH-VERIFIED-AUTH-USER-UUID'::uuid
+  and email_confirmed_at is not null
+on conflict (user_id) do nothing
+returning user_id;
+```
+
+An inserted row returns the UUID. If there is no result, check the user's confirmation and whether the membership already exists. Open **Officer / Admin Dashboard** and sign in with that account. To revoke, an administrator removes that UUID from `public.civic_officers`. The next queue or status request checks the new permissions. The operation uses the project's SQL Editor and your dashboard session.

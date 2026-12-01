@@ -28,7 +28,7 @@ test('citizen submission sends sanitized bilingual input to storage and returns 
 
 test('invalid input and unauthorized accounts cannot submit or access officer actions', async () => {
   const handler = createComplaintsHandler(config, async url => {
-    if (String(url).endsWith('/auth/v1/user')) return Response.json({id: 'citizen'});
+    if (String(url).endsWith('/auth/v1/user')) return Response.json({id: 'citizen', email_confirmed_at: '2026-12-01', user_metadata: {role: 'officer'}});
     if (String(url).includes('/civic_officers')) return Response.json([]);
     assert.fail('Storage mutation must not run');
   });
@@ -42,7 +42,7 @@ test('invalid input and unauthorized accounts cannot submit or access officer ac
 test('verified officer can update status while ordinary history is scoped to the signed-in owner', async () => {
   const handler = createComplaintsHandler(config, async (url, options) => {
     const path = new URL(String(url));
-    if (path.pathname.endsWith('/user')) return Response.json({id: 'account'});
+    if (path.pathname.endsWith('/user')) return Response.json({id: 'account', email_confirmed_at: '2026-12-01'});
     if (path.pathname.endsWith('/civic_officers')) return Response.json([{user_id: 'account'}]);
     if (options?.method === 'PATCH') {
       assert.equal(path.searchParams.get('reference'), 'eq.' + reference);
@@ -52,6 +52,17 @@ test('verified officer can update status while ordinary history is scoped to the
   });
   assert.equal((await handler(request())).status, 200);
   assert.equal((await handler(request('PATCH', {reference, status: 'under_review'}))).status, 200);
+});
+
+test('missing email confirmation and a mismatched membership both deny the officer queue', async () => {
+  for (const email_confirmed_at of [null, '2026-12-01']) {
+    const handler = createComplaintsHandler(config, async url => {
+      if (String(url).endsWith('/user')) return Response.json({id: 'account', email_confirmed_at});
+      if (String(url).includes('/civic_officers') && email_confirmed_at) return Response.json([{user_id: 'different-account'}]);
+      assert.fail('Unauthorized requests must not reach complaint data');
+    });
+    assert.equal((await handler(request('GET', undefined, '?scope=officer'))).status, 403);
+  }
 });
 
 test('storage errors cannot produce a fake reference or success', async () => {

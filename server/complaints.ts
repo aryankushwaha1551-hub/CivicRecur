@@ -48,6 +48,7 @@ export function createComplaintsHandler(config: Config, transport: typeof fetch 
       if (!isObject(user) || typeof user.id !== 'string' || user.is_anonymous === true) return error(401, 'authentication_required');
       const officer = method === 'PATCH' || url.searchParams.get('scope') === 'officer';
       if (officer) {
+        if (typeof user.email_confirmed_at !== 'string' || !user.email_confirmed_at) return error(403, 'officer_required');
         const role = await upstream('/rest/v1/civic_officers?select=user_id&limit=1');
         if (!role.ok) return error(503, 'complaints_unavailable');
         const memberships: unknown = await role.json();

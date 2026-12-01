@@ -1,10 +1,13 @@
 -- Run only in an isolated test database. Everything rolls back.
 begin;
-insert into auth.users(id) values
-  ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'),
-  ('bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb'),
-  ('cccccccc-cccc-4ccc-cccc-cccccccccccc');
-insert into public.civic_officers values ('cccccccc-cccc-4ccc-cccc-cccccccccccc');
+insert into auth.users(id, email_confirmed_at) values
+  ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', null),
+  ('bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb', null),
+  ('cccccccc-cccc-4ccc-cccc-cccccccccccc', now());
+insert into public.civic_officers (user_id)
+  select id from auth.users
+  where id in ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', 'cccccccc-cccc-4ccc-cccc-cccccccccccc')
+    and email_confirmed_at is not null;
 set local role authenticated;
 set local request.jwt.claim.sub = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 set local request.jwt.claims = '{"sub":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa","is_anonymous":false}';
@@ -12,6 +15,12 @@ insert into public.civic_complaints(district, category, area, description)
 select 'Bhopal', 'water', 'परीक्षण वार्ड', 'परीक्षण के लिए पानी नहीं आने की शिकायत।' from generate_series(1,5);
 do $$
 begin
+  if exists (select 1 from public.civic_officers) then raise exception 'citizen received an officer grant'; end if;
+  begin
+    insert into public.civic_officers(user_id) values (auth.uid());
+    raise exception 'citizen was able to self-promote';
+  exception when insufficient_privilege then null;
+  end;
   if (select count(*) from public.civic_complaints) <> 5 then raise exception 'citizen persistence failed'; end if;
   update public.civic_complaints set status='under_review';
   if found then raise exception 'citizen updated complaint'; end if;
@@ -38,6 +47,14 @@ do $$ begin
   update public.civic_complaints set status='under_review';
   if (select count(*) from public.civic_complaint_events where from_status='submitted' and to_status='under_review' and officer_id=auth.uid()) <> 5
     then raise exception 'audit or idempotency failed'; end if;
+end $$;
+reset role;
+delete from public.civic_officers where user_id = 'cccccccc-cccc-4ccc-cccc-cccccccccccc';
+set local role authenticated;
+do $$ begin
+  if exists (select 1 from public.civic_complaints) then raise exception 'revoked officer retained access'; end if;
+  update public.civic_complaints set status='in_progress';
+  if found then raise exception 'revoked officer updated a complaint'; end if;
 end $$;
 set local role anon;
 do $$ begin

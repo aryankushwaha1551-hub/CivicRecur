@@ -15,3 +15,5 @@ coverage/
 private/
 *.pem
 *.key
+
+.vercel
