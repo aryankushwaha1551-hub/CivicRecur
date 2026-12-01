@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createComplaintsHandler } from '../server/complaints.ts';
+
+const config = { url: 'https://test.invalid', key: 'publishable-test-key' };
+const input = {district: 'Bhopal', category: 'water', area: 'Ward 5', description: 'पानी नहीं आ रहा है। โทร test@example.com'};
+const reference = 'f49dab9f-af4e-4123-b62d-681aa156121a';
+function request(method = 'GET', payload?: unknown, query = '', token = 'aaa.bbb.ccc') {
+  return new Request('http://localhost/api/complaints' + query, {method,
+    headers: {'authorization': 'Bearer ' + token, 'content-type': 'application/json'},
+    body: payload === undefined ? undefined : JSON.stringify(payload)});
+}
+
+test('citizen submission sends sanitized bilingual input to storage and returns the stored reference', async () => {
+  const handler = createComplaintsHandler(config, async (url, options) => {
+    if (String(url).endsWith('/auth/v1/user')) return Response.json({id: 'citizen'});
+    assert.equal(options?.method, 'POST');
+    const payload = JSON.parse(String(options.body));
+    assert.match(payload.description, /पानी/u);
+    assert.ok(!payload.description.includes('test@example.com'));
+    assert.ok(!('citizen_id' in payload));
+    return Response.json([{reference, status: 'submitted'}]);
+  });
+  const response = await handler(request('POST', input));
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).complaint.reference, reference);
+});
+
+test('invalid input and unauthorized accounts cannot submit or access officer actions', async () => {
+  const handler = createComplaintsHandler(config, async url => {
+    if (String(url).endsWith('/auth/v1/user')) return Response.json({id: 'citizen'});
+    if (String(url).includes('/civic_officers')) return Response.json([]);
+    assert.fail('Storage mutation must not run');
+  });
+  assert.equal((await handler(request('GET', undefined, '', 'broken'))).status, 401);
+  assert.equal((await handler(request('POST', {...input, district: 'Other'}))).status, 400);
+  assert.equal((await handler(request('POST', {...input, status: 'resolved'}))).status, 400);
+  assert.equal((await handler(request('PATCH', {reference, status: 'under_review'}))).status, 403);
+  assert.equal((await handler(request('GET', undefined, '?scope=officer'))).status, 403);
+});
+
+test('verified officer can update status while ordinary history is scoped to the signed-in owner', async () => {
+  const handler = createComplaintsHandler(config, async (url, options) => {
+    const path = new URL(String(url));
+    if (path.pathname.endsWith('/user')) return Response.json({id: 'account'});
+    if (path.pathname.endsWith('/civic_officers')) return Response.json([{user_id: 'account'}]);
+    if (options?.method === 'PATCH') {
+      assert.equal(path.searchParams.get('reference'), 'eq.' + reference);
+      assert.deepEqual(JSON.parse(String(options.body)), {status: 'under_review'});
+    } else assert.equal(path.searchParams.get('citizen_id'), 'eq.account');
+    return Response.json([{reference, status: 'under_review'}]);
+  });
+  assert.equal((await handler(request())).status, 200);
+  assert.equal((await handler(request('PATCH', {reference, status: 'under_review'}))).status, 200);
+});
+
+test('storage errors cannot produce a fake reference or success', async () => {
+  assert.equal((await createComplaintsHandler({})(request('POST', input))).status, 503);
+  const handler = createComplaintsHandler(config, async url =>
+    String(url).endsWith('/user') ? Response.json({id: 'citizen'}) : new Response(null, {status: 429}));
+  assert.equal((await handler(request('POST', input))).status, 429);
+});
+
+test('public sign-in configuration exposes only a Supabase publishable key', async () => {
+  const req = () => new Request('https://app.invalid/api/complaints?scope=config');
+  const publicKey = 'sb_publishable_test';
+  assert.deepEqual(await (await createComplaintsHandler({...config, key: publicKey})(req())).json(),
+    {url: config.url, publishableKey: publicKey});
+  assert.equal((await createComplaintsHandler({...config, key: 'sb_secret_example'})(req())).status, 503);
+});

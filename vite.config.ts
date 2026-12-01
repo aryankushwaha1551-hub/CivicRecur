@@ -1,23 +1,27 @@
 import { defineConfig, loadEnv, type ViteDevServer } from 'vite';
 import { createHandler } from './server/endpoint.ts';
+import { createComplaintsHandler } from './server/complaints.ts';
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), 'GEMINI_');
+  const env = loadEnv(mode, process.cwd(), ['GEMINI_', 'SUPABASE_']);
   const handle = createHandler({ GEMINI_ENABLED: env.GEMINI_ENABLED, GEMINI_API_KEY: env.GEMINI_API_KEY }, fetch, true);
+  const complaints = createComplaintsHandler({ url: env.SUPABASE_URL, key: env.SUPABASE_PUBLISHABLE_KEY });
   function connect(server: Pick<ViteDevServer, 'middlewares'>) {
-    server.middlewares.use('/api/analysis', async (req, res) => {
+    for (const [path, handler, limit] of [
+      ['/api/analysis', handle, 2048], ['/api/complaints', complaints, 8192]
+    ] as const) server.middlewares.use(path, async (req, res) => {
       try {
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {
           size += chunk.length;
-          if (size > 2048) { res.writeHead(413); res.end(); return; }
+          if (size > limit) { res.writeHead(413); res.end(); return; }
           chunks.push(Buffer.from(chunk));
         }
         const headers = new Headers();
         for (const [key, value] of Object.entries(req.headers)) if (typeof value === 'string') headers.set(key, value);
-        const response = await handle(new Request('http://' + req.headers.host + '/api/analysis', {
-          method: req.method, headers, body: req.method === 'POST' ? Buffer.concat(chunks).toString('utf8') : undefined
+        const response = await handler(new Request('http://' + req.headers.host + (req.originalUrl ?? path), {
+          method: req.method, headers, body: req.method === 'POST' || req.method === 'PATCH' ? Buffer.concat(chunks) : undefined
         }));
         res.writeHead(response.status, Object.fromEntries(response.headers));
         res.end(await response.text());
