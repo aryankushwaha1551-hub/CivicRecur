@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.pnpm-store/
+.pnpm-cache/
+.pnpm-state/
+.pnpm-tmp/
+.cache/
+.vercel/
+coverage/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+*.log
+private/
+*.pem
+*.key

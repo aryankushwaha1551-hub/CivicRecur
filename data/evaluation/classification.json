@@ -1,0 +1,122 @@
+{
+  "source": "Labeled synthetic evaluation",
+  "fixtureVersion": "departments-v1",
+  "analysisVersion": "concepts-1.0",
+  "fixtureSha256": "868c0de7474d59d8d9c09a839b3e4520e9561a65829ffd8d3ba4b9652b17ac17",
+  "samples": 34,
+  "correct": 31,
+  "perClass": [
+    {
+      "department": "water",
+      "support": 7,
+      "tp": 6,
+      "fp": 0,
+      "fn": 1,
+      "precision": 1,
+      "recall": 0.8571428571428571,
+      "f1": 0.9230769230769231
+    },
+    {
+      "department": "electricity",
+      "support": 7,
+      "tp": 7,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    {
+      "department": "roads",
+      "support": 7,
+      "tp": 5,
+      "fp": 0,
+      "fn": 2,
+      "precision": 1,
+      "recall": 0.7142857142857143,
+      "f1": 0.8333333333333334
+    },
+    {
+      "department": "sanitation",
+      "support": 7,
+      "tp": 7,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    {
+      "department": "unknown",
+      "support": 6,
+      "tp": 6,
+      "fp": 3,
+      "fn": 0,
+      "precision": 0.6666666666666666,
+      "recall": 1,
+      "f1": 0.8
+    }
+  ],
+  "macro": {
+    "precision": 0.9333333333333333,
+    "recall": 0.9142857142857143,
+    "f1": 0.9112820512820512
+  },
+  "micro": {
+    "precision": 0.9117647058823529,
+    "recall": 0.9117647058823529,
+    "f1": 0.9117647058823529
+  },
+  "languages": [
+    {
+      "language": "hi",
+      "samples": 14,
+      "correct": 12,
+      "macro": {
+        "precision": 0.9,
+        "recall": 0.8666666666666666,
+        "f1": 0.8533333333333333
+      }
+    },
+    {
+      "language": "en",
+      "samples": 15,
+      "correct": 14,
+      "macro": {
+        "precision": 0.95,
+        "recall": 0.9333333333333332,
+        "f1": 0.9314285714285713
+      }
+    },
+    {
+      "language": "mixed",
+      "samples": 5,
+      "correct": 5,
+      "macro": {
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      }
+    }
+  ],
+  "errors": [
+    {
+      "id": "E02",
+      "language": "hi",
+      "expected": "water",
+      "predicted": "unknown"
+    },
+    {
+      "id": "E19",
+      "language": "en",
+      "expected": "roads",
+      "predicted": "unknown"
+    },
+    {
+      "id": "E20",
+      "language": "hi",
+      "expected": "roads",
+      "predicted": "unknown"
+    }
+  ]
+}

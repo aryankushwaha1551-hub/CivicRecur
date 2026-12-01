@@ -1,0 +1,9 @@
+packages:
+  - "."
+storeDir: .pnpm-store
+cacheDir: .pnpm-cache
+# Portable build tools for Windows Application Control. These are build-only.
+overrides:
+  rollup: npm:@rollup/wasm-node@^4.59.0
+allowBuilds:
+  esbuild: true
