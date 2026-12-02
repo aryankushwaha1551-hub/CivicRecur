@@ -22,6 +22,17 @@ begin
   exception when insufficient_privilege then null;
   end;
   if (select count(*) from public.civic_complaints) <> 5 then raise exception 'citizen persistence failed'; end if;
+  begin
+    update public.civic_complaints set citizen_id = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+    raise exception 'citizen was able to change ownership';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.civic_complaints(citizen_id, district, category, area, description, status)
+    values ('bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb', 'Bhopal', 'water', 'Ward', 'Test submission', 'resolved');
+    raise exception 'citizen was able to set protected fields';
+  exception when insufficient_privilege then null;
+  end;
   update public.civic_complaints set status='under_review';
   if found then raise exception 'citizen updated complaint'; end if;
   begin
@@ -47,6 +58,14 @@ do $$ begin
   update public.civic_complaints set status='under_review';
   if (select count(*) from public.civic_complaint_events where from_status='submitted' and to_status='under_review' and officer_id=auth.uid()) <> 5
     then raise exception 'audit or idempotency failed'; end if;
+  begin
+    update public.civic_complaints set status='in_progress';
+    raise sqlstate 'P1001';
+  exception when sqlstate 'P1001' then null;
+  end;
+  if exists (select 1 from public.civic_complaint_events where to_status='in_progress')
+    or exists (select 1 from public.civic_complaints where status='in_progress')
+    then raise exception 'status or audit survived rollback'; end if;
 end $$;
 reset role;
 delete from public.civic_officers where user_id = 'cccccccc-cccc-4ccc-cccc-cccccccccccc';

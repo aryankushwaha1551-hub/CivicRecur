@@ -1,10 +1,12 @@
 import { defineConfig, loadEnv, type ViteDevServer } from 'vite';
 import { createHandler } from './server/endpoint.ts';
 import { createComplaintsHandler } from './server/complaints.ts';
+import { createAnalysisLimit } from './server/analysis-limit.ts';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['GEMINI_', 'SUPABASE_']);
-  const handle = createHandler({ GEMINI_ENABLED: env.GEMINI_ENABLED, GEMINI_API_KEY: env.GEMINI_API_KEY }, fetch, true);
+  const limit = createAnalysisLimit(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, 'local');
+  const handle = createHandler({ GEMINI_ENABLED: env.GEMINI_ENABLED, GEMINI_API_KEY: env.GEMINI_API_KEY }, fetch, true, limit);
   const complaints = createComplaintsHandler({ url: env.SUPABASE_URL, key: env.SUPABASE_PUBLISHABLE_KEY });
   function connect(server: Pick<ViteDevServer, 'middlewares'>) {
     for (const [path, handler, limit] of [
@@ -15,7 +17,7 @@ export default defineConfig(({ mode }) => {
         let size = 0;
         for await (const chunk of req) {
           size += chunk.length;
-          if (size > limit) { res.writeHead(413); res.end(); return; }
+          if (size > limit) { res.writeHead(413, { 'cache-control': 'no-store' }); res.end(); return; }
           chunks.push(Buffer.from(chunk));
         }
         const headers = new Headers();
@@ -25,8 +27,11 @@ export default defineConfig(({ mode }) => {
         }));
         res.writeHead(response.status, Object.fromEntries(response.headers));
         res.end(await response.text());
-      } catch { res.writeHead(400); res.end(); }
+      } catch { res.writeHead(400, { 'cache-control': 'no-store' }); res.end(); }
     });
   }
-  return {plugins: [{name: 'local-analysis', configureServer: connect, configurePreviewServer: connect}]};
+  return {
+    server: { watch: { ignored: ['**/.cache', '**/.cache/**'] } },
+    plugins: [{name: 'local-analysis', configureServer: connect, configurePreviewServer: connect}],
+  };
 });

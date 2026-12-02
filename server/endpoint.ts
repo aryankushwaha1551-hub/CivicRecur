@@ -5,6 +5,7 @@ import { isObject } from '../src/domain/contracts.ts';
 import { evidencePacket } from '../src/domain/hypotheses.ts';
 import { generateHypothesis } from './gemini.ts';
 import { readBoundedJson } from './json.ts';
+import type { AnalysisLimit } from './analysis-limit.ts';
 
 export interface ServerConfig { GEMINI_ENABLED?: string; GEMINI_API_KEY?: string; HYPOTHESIS_OPERATOR_TOKEN?: string }
 function json(body: unknown, status = 200) {
@@ -13,7 +14,7 @@ function json(body: unknown, status = 200) {
   } });
 }
 const hash = (s: string) => createHash('sha256').update(s).digest();
-export function createHandler(config: ServerConfig, transport: typeof fetch = fetch, browser = false) {
+export function createHandler(config: ServerConfig, transport: typeof fetch = fetch, browser = false, limit?: AnalysisLimit) {
   const cache = new Map<string, unknown>();
   let availableAfter = 0;
   let active = false;
@@ -44,9 +45,14 @@ export function createHandler(config: ServerConfig, transport: typeof fetch = fe
     const fallback = (reason: string) => json({ mode: 'rule-based', reason, finding });
     if (!config.GEMINI_API_KEY) return fallback('missing-key');
     if (browser && cache.has(body.clusterId)) return json(cache.get(body.clusterId));
-    if (active || Date.now() < availableAfter) return fallback('busy');
-    active = true;
-    availableAfter = Date.now() + 6000;
+    if (browser || limit) {
+      const admission = await limit?.(request);
+      if (admission !== 'allowed') return fallback(admission ?? 'limiter-unavailable');
+    } else {
+      if (active || Date.now() < availableAfter) return fallback('busy');
+      active = true;
+      availableAfter = Date.now() + 6000;
+    }
     try {
       const result = await generateHypothesis(packet, config.GEMINI_API_KEY, transport);
       if ('reason' in result) return fallback(result.reason);

@@ -19,6 +19,8 @@ Set server-side `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` on Vercel and in i
 
 ## First citizen and officer account
 
+Google sign-in uses the same Supabase sessions and membership checks as email sign-in. The Google Cloud authorized redirect URI is `https://ejeqyaltaxzcsryitxts.supabase.co/auth/v1/callback`. Supabase redirects the browser back to `https://civicrecur.vercel.app/` or the allowlisted localhost origin used to start the flow. Complete the redirect in the same browser so the SDK can exchange the authorization code using its PKCE verifier. The selected workspace only controls navigation.
+
 1. In the CivicRecur Supabase dashboard, enable email/password and keep email confirmation on. Set **Authentication → URL Configuration → Site URL** to the deployed app origin and allow the exact local or preview origin plus `/` for testing. For unrestricted citizen signup, configure custom SMTP. The default sender can only deliver to organization members. [Supabase SMTP guide](https://supabase.com/docs/guides/auth/auth-smtp)
 2. Run `pnpm.cmd dev --host localhost` and open `http://localhost:5173/` if testing locally. Allow that exact redirect URL in Supabase. Choose **Citizen → Create a citizen account**, enter your email and password, confirm the email, then use **Citizen → Sign in**. The account starts with citizen permissions.
 3. As a Supabase project administrator, open **Authentication → Users**. Verify the email and confirmation timestamp against the intended officer. Copy the account's UUID. In the SQL Editor run the following with that UUID.

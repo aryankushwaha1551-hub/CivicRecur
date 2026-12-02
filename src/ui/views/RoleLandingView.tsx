@@ -3,6 +3,7 @@ import { ArrowRight, Check, Languages, ShieldCheck, UserRound } from 'lucide-rea
 import { DEMO_LABEL } from '../../foundation.ts';
 import { Badge } from '../components/Primitives.tsx';
 import type { UiLang } from '../labels.ts';
+import { PolicyLinks } from './PoliciesView.tsx';
 
 export function RoleLandingView({
   uiLang,
@@ -11,7 +12,7 @@ export function RoleLandingView({
 }: {
   uiLang: UiLang;
   onToggleLang: () => void;
-  onSelectRole: (role: 'citizen' | 'officer') => void;
+  onSelectRole: (role: 'citizen' | 'citizen-demo' | 'officer') => void;
 }) {
   return (
     <div className="landing-shell">
@@ -88,17 +89,28 @@ export function RoleLandingView({
               </ul>
             </div>
 
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ alignSelf: 'flex-start' }}
-              onClick={e => {
-                e.stopPropagation();
-                onSelectRole('citizen');
-              }}
-            >
-              Continue as Citizen <ArrowRight size={16} strokeWidth={1.5} />
-            </button>
+            <div className="row" style={{ gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={e => {
+                  e.stopPropagation();
+                  onSelectRole('citizen');
+                }}
+              >
+                {uiLang === 'hi' ? 'नागरिक साइन-इन' : 'Continue as Citizen'} <ArrowRight size={16} strokeWidth={1.5} />
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={e => {
+                  e.stopPropagation();
+                  onSelectRole('citizen-demo');
+                }}
+              >
+                {uiLang === 'hi' ? 'नागरिक डेमो देखें' : 'Explore Citizen Demo'}
+              </button>
+            </div>
           </motion.section>
 
           <motion.section
@@ -142,6 +154,7 @@ export function RoleLandingView({
             </button>
           </motion.section>
         </div>
+        <PolicyLinks />
       </main>
     </div>
   );

@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   ClipboardList,
+  FileText,
   Home,
   Languages,
   Menu,
@@ -15,15 +16,18 @@ import {
 } from 'lucide-react';
 import type { Department, District } from '../../foundation.ts';
 import {
+  DEMO_LABEL,
   DEPARTMENTS,
+  classify,
+  loadDemo,
   redactText,
 } from '../../foundation.ts';
 import { Badge, MetricCard } from '../components/Primitives.tsx';
 import { deptLabel, type UiLang } from '../labels.ts';
 
-import { complaintRequest, complaintStatusLabel, type ComplaintRow, type ComplaintStatus } from '../citizenApi.ts';
+import { ComplaintRequestError, complaintRequest, complaintStatusLabel, type ComplaintRow, type ComplaintStatus } from '../citizenApi.ts';
 
-export type CitizenTab = 'home' | 'register' | 'track' | 'feedback';
+export type CitizenTab = 'home' | 'register' | 'track' | 'history' | 'feedback';
 
 export interface CitizenSubmission {
   id: string;
@@ -44,35 +48,54 @@ export interface CitizenFeedbackEntry {
   submittedOn: string;
 }
 
+function demoStatus(status: 'open' | 'closed' | 'reopened' | 'unknown'): ComplaintStatus {
+  if (status === 'closed') return 'resolved';
+  if (status === 'reopened') return 'in_progress';
+  return 'submitted';
+}
+
 export function CitizenView({
-  token,
+  mode = 'account',
+  token = '',
   uiLang,
   onToggleLang,
   onSwitchRole,
 }: {
-  token: string;
+  mode?: 'account' | 'demo';
+  token?: string;
   uiLang: UiLang;
   onToggleLang: () => void;
   onSwitchRole: () => void;
 }) {
+  const isDemo = mode === 'demo';
   const [tab, setTab] = useState<CitizenTab>('home');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [submissions, setSubmissions] = useState<ComplaintRow[]>([]);
+  const [demoSubmissions, setDemoSubmissions] = useState<CitizenSubmission[]>([]);
   const [feedbackList, setFeedbackList] = useState<CitizenFeedbackEntry[]>([]);
   const [historyError, setHistoryError] = useState('');
   const [refreshHistory, setRefreshHistory] = useState(0);
   const [offset, setOffset] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [expiredToken, setExpiredToken] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isDemo || !token) return;
     const controller = new AbortController();
     setHistoryError('');
     void complaintRequest<{ complaints: ComplaintRow[] }>(token, '?offset=' + offset, { signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) setSubmissions(result.complaints); })
-      .catch(error => { if (!controller.signal.aborted) setHistoryError(error.message); });
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof ComplaintRequestError && error.status === 401) {
+          setSubmissions([]);
+          setExpiredToken(token);
+        }
+        setHistoryError(error.message);
+      });
     return () => controller.abort();
-  }, [token, refreshHistory, offset]);
+  }, [isDemo, token, refreshHistory, offset]);
 
   // Register form state
   const [title, setTitle] = useState('');
@@ -94,12 +117,34 @@ export function CitizenView({
   const [fbComment, setFbComment] = useState('');
   const [fbSaved, setFbSaved] = useState<string | null>(null);
 
-  const allComplaints = useMemo(() => submissions.map(row => ({
-    id: row.reference, title: deptLabel(row.category, uiLang), description: row.description,
-    department: row.category, district: row.district, locality: row.area,
-    reportedOn: row.created_at.slice(0, 10), status: row.status,
-    language: /\p{Script=Devanagari}/u.test(row.description) ? 'hi' : 'en'
-  })), [submissions, uiLang]);
+  const allComplaints = useMemo(() => {
+    if (!isDemo) {
+      return submissions.map(row => ({
+        id: row.reference, title: deptLabel(row.category, uiLang), description: row.description,
+        department: row.category as Department, district: row.district as District, locality: row.area,
+        reportedOn: row.created_at.slice(0, 10), status: row.status,
+        language: /\p{Script=Devanagari}/u.test(row.description) ? 'hi' : 'en',
+        isSessionSubmission: false,
+      }));
+    }
+    const localRows = demoSubmissions.map(item => ({
+      id: item.id, title: item.title, description: item.description,
+      department: item.department, district: item.district, locality: item.locality,
+      reportedOn: item.reportedOn, status: item.status,
+      language: /\p{Script=Devanagari}/u.test(item.description) ? 'hi' : 'en',
+      isSessionSubmission: true,
+    }));
+    const demoRows = loadDemo().complaints.map(c => {
+      const department = classify(c.text, c.serviceHint).department;
+      return {
+        id: c.id, title: deptLabel(department, uiLang), description: c.text,
+        department, district: c.district, locality: 'Synthetic district record',
+        reportedOn: c.reportedOn, status: demoStatus(c.status),
+        language: c.language === 'hi' ? 'hi' : 'en', isSessionSubmission: false,
+      };
+    });
+    return [...localRows, ...demoRows];
+  }, [isDemo, submissions, demoSubmissions, uiLang]);
 
   const counts = useMemo(() => {
     const total = allComplaints.length;
@@ -138,6 +183,26 @@ export function CitizenView({
     const knownPrivate = contact.trim() ? [contact.trim()] : [];
     const narrative = redactText(cleanTitle + '\n' + cleanDesc, knownPrivate);
     const area = redactText(locality, knownPrivate);
+
+    if (isDemo) {
+      const classified = classify(narrative.text, department === 'unknown' ? null : department);
+      const demoItem: CitizenSubmission = {
+        id: `CIT-DEMO-${String(101 + demoSubmissions.length)}`,
+        title: redactText(cleanTitle, knownPrivate).text,
+        description: narrative.text,
+        department: classified.department !== 'unknown' ? classified.department : department,
+        district,
+        locality: area.text,
+        reportedOn: new Date().toISOString().slice(0, 10),
+        status: 'submitted',
+        redactions: narrative.replacements + area.replacements + (contact.trim() ? 1 : 0),
+      };
+      setDemoSubmissions(prev => [demoItem, ...prev]);
+      setConfirmed(demoItem);
+      setTitle(''); setDescription(''); setLocality(''); setContact('');
+      return;
+    }
+
     setSaving(true);
     try {
       const { complaint: saved } = await complaintRequest<{ complaint: ComplaintRow }>(token, '', {
@@ -149,7 +214,13 @@ export function CitizenView({
       setRefreshHistory(value => value + 1);
       setOffset(0);
       setTitle(''); setDescription(''); setLocality(''); setContact('');
-    } catch (error) { setFormError(error instanceof Error ? error.message : 'Submission failed.'); }
+    } catch (error) {
+      if (error instanceof ComplaintRequestError && error.status === 401) {
+        setSubmissions([]);
+        setExpiredToken(token);
+      }
+      setFormError(error instanceof Error ? error.message : 'Submission failed.');
+    }
     finally { setSaving(false); }
   }
 
@@ -168,10 +239,16 @@ export function CitizenView({
     setFbSaved(`Feedback recorded locally for ${targetId}.`);
   }
 
+  if (!isDemo && expiredToken === token) return <main className="card stack">
+    <p role="status">Your session expired. Sign in again to access your complaints.</p>
+    <button type="button" className="btn" onClick={onSwitchRole}>Sign out</button>
+  </main>;
+
   const navItems: { id: CitizenTab; label: string; hi: string; icon: typeof Home }[] = [
     { id: 'home', label: 'Citizen Home', hi: 'नागरिक होम', icon: Home },
     { id: 'register', label: 'Register Complaint', hi: 'शिकायत दर्ज करें', icon: PlusCircle },
-    { id: 'track', label: 'Track Status & History', hi: 'स्थिति और इतिहास', icon: ClipboardList },
+    { id: 'track', label: 'Track Status', hi: 'स्थिति ट्रैक करें', icon: ClipboardList },
+    { id: 'history', label: 'My Complaints', hi: 'मेरी शिकायतें', icon: FileText },
     { id: 'feedback', label: 'Give Feedback', hi: 'प्रतिक्रिया दें', icon: MessageSquare },
   ];
 
@@ -216,10 +293,12 @@ export function CitizenView({
 
         <div className="sidebar-footer">
           <button type="button" className="btn btn-sm" onClick={onSwitchRole}>
-            <ArrowLeft size={14} strokeWidth={1.5} /> Sign out
+            <ArrowLeft size={14} strokeWidth={1.5} /> {isDemo ? 'Switch Role' : 'Sign out'}
           </button>
           <div>
-            Your reports are saved to your account. Keep personal details out of complaint text.
+            {isDemo
+              ? 'Demo reports stay in this browser tab only. Use Continue as Citizen for real account storage.'
+              : 'Your reports are saved to your account. Keep personal details out of complaint text.'}
           </div>
         </div>
       </aside>
@@ -230,12 +309,14 @@ export function CitizenView({
             <button type="button" className="mobile-menu-btn" onClick={() => setMobileMenuOpen(true)} aria-label="Open menu">
               <Menu size={18} strokeWidth={1.5} />
             </button>
-            <Badge tone="accent">Private account</Badge>
-            <button className="btn btn-sm" onClick={() => setRefreshHistory(value => value + 1)}>Refresh updates</button>
-            {offset > 0 && <button className="btn btn-sm" onClick={() => setOffset(value => value - 50)}>Previous reports</button>}
-            {submissions.length === 50 && <button className="btn btn-sm" onClick={() => setOffset(value => value + 50)}>Older reports</button>}
+            <Badge tone="accent">{isDemo ? DEMO_LABEL : 'Private account'}</Badge>
+            {!isDemo && <button className="btn btn-sm" onClick={() => setRefreshHistory(value => value + 1)}>Refresh updates</button>}
+            {!isDemo && offset > 0 && <button className="btn btn-sm" onClick={() => setOffset(value => value - 50)}>Previous reports</button>}
+            {!isDemo && submissions.length === 50 && <button className="btn btn-sm" onClick={() => setOffset(value => value + 50)}>Older reports</button>}
             {historyError && <span role="alert">{historyError}</span>}
-            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Citizen View · Local Session</span>
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              {isDemo ? 'Citizen Demo · Local Browser Session' : 'Citizen Account'}
+            </span>
           </div>
 
           <div className="topbar-right">
@@ -248,7 +329,7 @@ export function CitizenView({
               <Languages size={14} strokeWidth={1.5} /> {uiLang === 'en' ? 'EN | हिं' : 'हिं | EN'}
             </button>
             <button type="button" className="btn btn-sm" onClick={onSwitchRole}>
-              <ArrowLeft size={14} strokeWidth={1.5} /> Sign out
+              <ArrowLeft size={14} strokeWidth={1.5} /> {isDemo ? 'Switch Role' : 'Sign out'}
             </button>
           </div>
         </header>
@@ -284,7 +365,11 @@ export function CitizenView({
               </header>
 
               <section className="kpi-grid" aria-label="Complaint summary">
-                <MetricCard label="Total Complaints" value={counts.total} note={`${submissions.length} in this history page`} />
+                <MetricCard
+                  label="Total Complaints"
+                  value={counts.total}
+                  note={isDemo ? `${demoSubmissions.length} filed in this demo session` : `${submissions.length} in this history page`}
+                />
                 <MetricCard label="Pending" value={counts.pending} note="Open or awaiting assignment" />
                 <MetricCard label="In Progress" value={counts.inProgress} note="Reopened or under review" />
                 <MetricCard label="Resolved" value={counts.resolved} note="Marked closed" />
@@ -296,8 +381,8 @@ export function CitizenView({
                     <h2 className="card-title">{uiLang === 'hi' ? 'हाल की शिकायतें' : 'Recent Complaints'}</h2>
                     <p className="card-desc">Click any complaint to view full status history</p>
                   </div>
-                  <button type="button" className="btn btn-sm" onClick={() => setTab('track')}>
-                    View All & Track
+                  <button type="button" className="btn btn-sm" onClick={() => setTab('history')}>
+                    View All & History
                   </button>
                 </div>
 
@@ -389,6 +474,9 @@ export function CitizenView({
                       }}
                     >
                       Track This Complaint
+                    </button>
+                    <button type="button" className="btn" onClick={() => setTab('history')}>
+                      View My Complaints
                     </button>
                     <button type="button" className="btn" onClick={() => setConfirmed(null)}>
                       Register Another Complaint
@@ -531,7 +619,7 @@ export function CitizenView({
                 </div>
               </div>
 
-              <div className="grid-2" style={{ gridTemplateColumns: 'minmax(260px, 340px) 1fr', alignItems: 'start' }}>
+              <div className="split-pane">
                 <div className="card stack" style={{ padding: 12, maxHeight: 480, overflowY: 'auto' }}>
                   {filteredTrack.length === 0 ? (
                     <p className="card-desc" style={{ padding: 8 }}>No complaints match that search.</p>
@@ -604,6 +692,91 @@ export function CitizenView({
                   </div>
                 )}
               </div>
+            </motion.div>
+          )}
+
+          {tab === 'history' && (
+            <motion.div
+              className="stack"
+              style={{ gap: 20 }}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <header className="page-header">
+                <div>
+                  <h1 className="page-title">{uiLang === 'hi' ? 'मेरी शिकायतें' : 'My Complaints'}</h1>
+                  <p className="page-subtitle">
+                    {isDemo
+                      ? 'Complaints registered in this demo session appear first, followed by synthetic demonstration records.'
+                      : 'Complete history of complaints registered under your account.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setConfirmed(null);
+                    setTab('register');
+                  }}
+                >
+                  <PlusCircle size={15} strokeWidth={1.5} /> Register Complaint
+                </button>
+              </header>
+
+              <section className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                <div className="table-wrap" style={{ border: 0 }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Tracking ID</th>
+                        <th>District & Department</th>
+                        <th>Description</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {allComplaints.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 24 }}>
+                            No complaints found yet.
+                          </td>
+                        </tr>
+                      ) : allComplaints.map(c => (
+                        <tr
+                          key={c.id}
+                          className="clickable"
+                          onClick={() => {
+                            setSelectedTrackId(c.id);
+                            setTab('track');
+                          }}
+                        >
+                          <td className="mono" style={{ fontWeight: 600 }}>
+                            {c.id}
+                            {c.isSessionSubmission && (
+                              <div style={{ marginTop: 4 }}><Badge tone="accent">Demo session</Badge></div>
+                            )}
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{c.district}</div>
+                            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{deptLabel(c.department, uiLang)}</div>
+                          </td>
+                          <td style={{ maxWidth: 420 }}>
+                            <p lang={c.language === 'hi' ? 'hi' : undefined}>{c.description}</p>
+                          </td>
+                          <td className="tabular">{c.reportedOn}</td>
+                          <td>
+                            <Badge tone={c.status === 'resolved' ? 'accent' : c.status === 'in_progress' ? 'priority' : 'watch'}>
+                              {complaintStatusLabel[c.status]}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
             </motion.div>
           )}
 

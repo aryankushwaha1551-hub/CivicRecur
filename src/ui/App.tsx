@@ -41,7 +41,8 @@ import { OverviewView } from './views/OverviewView.tsx';
 import { PreventionView } from './views/PreventionView.tsx';
 import { CitizenView } from './views/CitizenView.tsx';
 import { AccountPortal } from './views/AccountPortal.tsx';
-import { OfficerQueue } from './views/OfficerQueue.tsx';
+import { OfficerAccess } from './views/OfficerQueue.tsx';
+import { initialWorkspace } from './authRedirect.ts';
 import { RoleLandingView } from './views/RoleLandingView.tsx';
 
 const NAV_ITEMS: { id: NavTab; icon: typeof Activity }[] = [
@@ -63,7 +64,8 @@ export function App() {
   const [workflow, setWorkflow] = useState<Workflow>(() => newWorkflow(dataset.version));
   const [persistence, setPersistence] = useState<'device' | 'memory' | 'unavailable' | 'invalid-stored-state' | 'conflict'>('device');
 
-  const [role, setRole] = useState<'landing' | 'citizen' | 'officer' | 'demo'>('landing');
+  const [role, setRole] = useState<'landing' | 'citizen' | 'citizen-demo' | 'officer' | 'demo'>(() =>
+    initialWorkspace(new URL(window.location.href)));
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [uiLang, setUiLang] = useState<UiLang>('en');
@@ -185,16 +187,32 @@ export function App() {
     );
   }
 
+  if (role === 'citizen-demo') {
+    return (
+      <CitizenView
+        mode="demo"
+        uiLang={uiLang}
+        onToggleLang={() => setUiLang(l => (l === 'en' ? 'hi' : 'en'))}
+        onSwitchRole={() => setRole('landing')}
+      />
+    );
+  }
+
   if (role === 'citizen' || role === 'officer') {
     return (
-      <AccountPortal officer={role === 'officer'} onBack={() => setRole('landing')} onDemo={() => setRole('demo')}>
+      <AccountPortal
+        officer={role === 'officer'}
+        onBack={() => setRole('landing')}
+        onDemo={() => setRole(role === 'officer' ? 'demo' : 'citizen-demo')}
+      >
         {(session, signOut) => role === 'citizen' ? <CitizenView
           key={session.user.id}
+          mode="account"
           token={session.access_token}
           uiLang={uiLang}
           onToggleLang={() => setUiLang(l => (l === 'en' ? 'hi' : 'en'))}
           onSwitchRole={signOut}
-        /> : <OfficerQueue key={session.user.id} token={session.access_token} onExit={signOut} onDemo={() => setRole('demo')} />}
+        /> : <OfficerAccess key={session.access_token} token={session.access_token} onExit={signOut} onDemo={() => setRole('demo')} />}
       </AccountPortal>
     );
   }
@@ -206,7 +224,7 @@ export function App() {
           <div className="brand-mark" aria-hidden="true">CR</div>
           <div style={{ flex: 1 }}>
             <div className="brand-title">CivicRecur</div>
-            <div className="brand-sub">MP Grievance Intelligence</div>
+            <div className="brand-sub">Public analytics demo</div>
           </div>
           {mobileMenuOpen && (
             <button

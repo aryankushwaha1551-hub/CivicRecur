@@ -14,6 +14,14 @@ export interface ComplaintRow {
   created_at: string;
 }
 
+export class ComplaintRequestError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export async function complaintRequest<T>(token: string, query = '', init: RequestInit = {}): Promise<T> {
   const response = await fetch('/api/complaints' + query, {
     ...init,
@@ -27,7 +35,7 @@ export async function complaintRequest<T>(token: string, query = '', init: Reque
       409: 'The status changed or the transition is unavailable. Refresh the queue.',
       429: 'Submission limit reached. Try again later.'
     };
-    throw new Error(messages[response.status] ?? 'Complaint service is unavailable. Try again.');
+    throw new ComplaintRequestError(response.status, messages[response.status] ?? 'Complaint service is unavailable. Try again.');
   }
   return response.json() as Promise<T>;
 }

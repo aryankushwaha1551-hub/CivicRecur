@@ -19,7 +19,7 @@ const input = { datasetVersion: demo.version, clusterId };
 test('browser analysis validates evidence and handles unavailable credentials and provider failures', async () => {
   const browserRequest = () => request(input, { authorization: '', origin: 'http://localhost' });
   const run = async (secret: string, transport: typeof fetch) =>
-    (await createHandler({ GEMINI_ENABLED: 'true', GEMINI_API_KEY: secret }, transport, true)(browserRequest())).json();
+    (await createHandler({ GEMINI_ENABLED: 'true', GEMINI_API_KEY: secret }, transport, true, async () => 'allowed')(browserRequest())).json();
   assert.equal((await run('', async () => { throw Error(); })).reason, 'missing-key');
   assert.equal((await run(key, async () => new Response(null, {status: 503}))).reason, 'provider-unavailable');
   assert.equal((await run(key, async () => providerResponse({...interpretation, complaintIds: ['fiction']}))).reason, 'invalid-response');
